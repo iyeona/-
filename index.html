@@ -115,18 +115,21 @@
         <span id="tts-text">語音：開啟</span>
       </button>
 
-      <button onclick="restartGame()" class="btn-senior bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-base sm:text-lg px-4 py-2 rounded-xl flex items-center gap-2 shadow-md">
+      <button onclick="restartCurrent()" class="btn-senior bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-base sm:text-lg px-4 py-2 rounded-xl flex items-center gap-2 shadow-md">
         <i class="fa-solid fa-rotate-right text-xl"></i>
-        <span>換 3 題新題目</span>
+        <span>換新題目</span>
       </button>
     </div>
   </header>
+
+  <!-- 類別切換 -->
+  <nav id="mode-tabs" class="w-full max-w-4xl mx-auto mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2"></nav>
 
   <!-- 主遊戲區域 -->
   <main class="w-full max-w-4xl mx-auto my-3 flex-1 flex flex-col items-center justify-center">
 
     <!-- 進度與配對失敗 5 秒緩衝提示條 -->
-    <div class="w-full bg-white rounded-2xl p-3 sm:p-4 shadow-md border border-slate-200 mb-3 flex flex-wrap justify-between items-center gap-2 text-lg sm:text-xl font-black">
+    <div id="match-bar" class="w-full bg-white rounded-2xl p-3 sm:p-4 shadow-md border border-slate-200 mb-3 flex flex-wrap justify-between items-center gap-2 text-lg sm:text-xl font-black">
       <div class="flex items-center gap-2 text-blue-900">
         <i class="fa-solid fa-bullhorn text-xl sm:text-2xl text-blue-600"></i>
         <span>進度：已完成配對 <span id="progress-text" class="text-2xl sm:text-3xl text-emerald-600 font-mono mx-1">0</span> / 3 組</span>
@@ -145,6 +148,9 @@
     <div id="cards-grid" class="w-full grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 md:gap-5 my-auto">
       <!-- 由 JavaScript 動態生成 6 張大卡片 -->
     </div>
+
+    <!-- 口訣配對 / 圖形題 / 文字題 共用作答區 -->
+    <div id="quiz-area" class="hidden w-full my-auto"></div>
 
   </main>
 
@@ -167,8 +173,8 @@
         <span>榮獲「防詐大師」勳章 🏅</span>
       </div>
 
-      <button onclick="closeVictoryModal(); restartGame();" class="w-full btn-senior bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow-lg flex items-center justify-center gap-2">
-        <i class="fa-solid fa-play"></i> 重新再玩 3 題新題目
+      <button onclick="closeVictoryModal(); restartCurrent();" class="w-full btn-senior bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow-lg flex items-center justify-center gap-2">
+        <i class="fa-solid fa-play"></i> 重新再玩一次
       </button>
     </div>
   </div>
@@ -977,9 +983,205 @@
       document.getElementById('victory-modal').classList.add('hidden');
     }
 
+    /* 8. 新增三大類別：口訣配對 / 圖形題 / 文字題 */
+    const MODES = [
+      { id: 'match',  name: '翻牌配對', icon: 'fa-clone' },
+      { id: 'motto',  name: '口訣配對', icon: 'fa-bullhorn' },
+      { id: 'visual', name: '圖形題',   icon: 'fa-image' },
+      { id: 'text',   name: '文字題',   icon: 'fa-pen-to-square' }
+    ];
+    const ROUND = 5; // 每局題數
+    let mode = 'match', quiz = null;
+
+    // ── 口訣配對：一聽、二掛、三查證 ──
+    const MOTTO_OPTS = [
+      '<b class="text-blue-800">一聽</b>｜聽出可疑話術',
+      '<b class="text-red-700">二掛</b>｜立刻掛斷、不理會',
+      '<b class="text-emerald-700">三查證</b>｜打165或原號碼求證'
+    ];
+    const mq = (q, a, why) => ({ q, a, why, opts: MOTTO_OPTS, fixed: true });
+    const mottoBank = [
+      mq('電話裡自稱檢察官，要我把錢轉進「安全帳戶」。聽到「安全帳戶」四個字，我就知道有問題。', 0, '「安全帳戶、監管帳戶」是詐騙集團常用的話術，聽到就要警覺，這是【一聽】。'),
+      mq('對方說「保證獲利、穩賺不賠」，我心裡警覺：這是投資詐騙的說法。', 0, '聽出「保證獲利」這類關鍵字，就是【一聽】的功夫。'),
+      mq('陌生來電要我報出手機簡訊的驗證碼，我聽出不對勁。', 0, '驗證碼等同資金密碼，銀行不會要你唸出來。聽出異狀就是【一聽】。'),
+      mq('接到哭著喊「阿嬤救我，我出事了」的電話，我立刻按下掛斷鍵。', 1, '不跟對方糾纏，先掛斷電話，這是【二掛】。'),
+      mq('收到陌生簡訊附上網址，我不點開，直接刪除。', 1, '不點連結、不回覆，等於把詐騙擋在門外，這是【二掛】。'),
+      mq('LINE 上的陌生人拉我進投資群組，我直接退出並封鎖。', 1, '立刻中斷聯絡，不給對方繼續話術的機會，這是【二掛】。'),
+      mq('掛斷電話後，我撥打 165 反詐騙專線詢問。', 2, '打 165 請專人幫忙確認，這是【三查證】。'),
+      mq('我打給孫子「原本存的手機號碼」，確認他有沒有出事。', 2, '用原本的號碼求證，不用對方給的號碼，這是【三查證】。'),
+      mq('收到銀行通知，我自己開銀行官方 App 查看帳戶狀況。', 2, '自己找官方管道求證，這是【三查證】。')
+    ];
+
+    // ── 圖形題：用畫面判斷 ──
+    const bub = (from, t) => `<div class="mx-auto max-w-sm bg-slate-100 rounded-2xl p-3 text-left border-2 border-slate-300"><div class="text-sm font-bold text-slate-500 mb-1"><i class="fa-solid fa-message"></i> ${from}</div><div class="bg-white rounded-xl p-3 text-base sm:text-lg font-bold shadow-sm">${t}</div></div>`;
+    const url = u => `<div class="flex items-center gap-2 font-mono text-sm sm:text-base break-all"><i class="fa-solid fa-lock text-slate-500"></i>${u}</div>`;
+    const visualBank = [
+      { vis: bub('+886 912 ***', '【台電】您的電費逾期未繳，1 小時內將停電！請立即繳費 <span class="text-blue-600 underline">http://tpc-pay.top</span>'),
+        q: '收到這則簡訊，該怎麼辦？', opts: ['點網址，趕快繳費', '不點連結，打 1911 或 165 查證', '回覆簡訊問清楚'], a: 1,
+        why: '台電不會用附連結的簡訊催繳。網址不是官方的，一律不點。' },
+      { vis: '<div class="text-center text-slate-500 font-bold"><i class="fa-solid fa-building-columns text-5xl text-blue-700"></i><div class="mt-1">法務部網站</div></div>',
+        q: '哪一個才是政府官方網址？', opts: [url('https://www.moj.gov.tw'), url('https://moj-gov.tw-case.top'), url('http://gov.tw.moj-pay.cc')], a: 0,
+        why: '看網址「最後面」：官方網址以 .gov.tw 結尾，其他都是長得很像的假網站。' },
+      { vis: '<div class="text-center"><i class="fa-solid fa-circle-question text-6xl text-amber-500"></i></div>',
+        q: '想查證是不是詐騙，要撥哪一支電話？', opts: ['<b class="text-3xl text-red-700">165</b>　反詐騙諮詢專線', '<b class="text-3xl">119</b>　火災、救護', '<b class="text-3xl">104</b>　查號台'], a: 0,
+        why: '165 是反詐騙諮詢專線，不確定時就打 165。' },
+      { vis: '<div class="mx-auto w-44 bg-slate-200 rounded-xl p-3 text-center border-4 border-amber-400"><div class="font-black text-sm mb-1">停車費｜掃我繳費</div><i class="fa-solid fa-qrcode text-8xl"></i></div>',
+        q: '柱子上貼著這張「掃碼繳費」貼紙，該怎麼辦？', opts: ['馬上掃描繳費', '不亂掃，改用官方 App 或到管理室繳費', '拍照傳給朋友'], a: 1,
+        why: '貼紙可能是歹徒偽造的，掃了錢會轉到詐騙帳號。' },
+      { vis: '<div class="mx-auto max-w-xs bg-slate-800 text-green-300 rounded-xl p-4 text-center font-black text-lg border-4 border-slate-500"><i class="fa-solid fa-money-bill-transfer text-3xl"></i><div class="mt-1">解除分期付款設定</div><div class="text-sm font-bold">請輸入帳號與密碼</div></div>',
+        q: '陌生人在電話中叫你照這個 ATM 畫面操作，對嗎？', opts: ['ATM 沒有這功能，是詐騙，掛電話', '照做才不會被多扣款', '先試一次看看'], a: 0,
+        why: 'ATM 沒有「解除設定」功能，聽電話指示操作 ATM 就是詐騙。' },
+      { vis: bub('LINE｜自稱檢察官', '【法務部傳票】您涉嫌洗錢，請加入線上筆錄，配合監管財產。'),
+        q: '檢察官、警察會用 LINE 傳公文、做筆錄嗎？', opts: ['會', '不會，這是詐騙', '看對方頭貼像不像'], a: 1,
+        why: '司法機關公文由郵差送達，不會用 LINE 傳票或做筆錄。' }
+    ];
+
+    // ── 文字題 ──
+    const T = (q, opts, a, why) => ({ q, opts, a, why });
+    const textBank = [
+      T('「一聽、二掛、三查證」的「三查證」是指什麼？', ['打 165 或原本的號碼求證', '上網隨便搜尋', '直接問對方是不是詐騙'], 0, '查證要找可信的管道，例如 165 或原本的電話號碼。'),
+      T('孫子來電哭著說急需用錢，最好的做法是？', ['先匯款再說', '掛斷後，打他原本的號碼確認', '問他人在哪裡'], 1, '先掛斷，再用原本的號碼求證，絕不先匯款。'),
+      T('銀行會在電話中請你唸出簡訊驗證碼（OTP）嗎？', ['會', '不會，驗證碼就是資金密碼', '只有銀行客服會'], 1, '任何人要驗證碼都不能給，包含自稱銀行的人。'),
+      T('有人保證投資「穩賺不賠、每月高獲利」，該怎麼辦？', ['小額試試看', '相信老師帶盤', '不理會，天下沒有白吃的午餐'], 2, '保證獲利是投資詐騙最常見的開場白。'),
+      T('檢察官或警察會要求你把錢轉到「監管帳戶」嗎？', ['不會，這是詐騙', '會，這是辦案程序', '看案件大小而定'], 0, '司法機關不會要求民眾轉帳，更沒有所謂的「安全帳戶」。'),
+      T('網路上沒見過面的對象，說急需用錢救急，該怎麼辦？', ['幫忙一次', '談到錢就停止往來', '先借一半'], 1, '愛情詐騙常從噓寒問暖開始，談錢就要封鎖。'),
+      T('收到一個自己沒訂購的「貨到付款」包裹，該怎麼辦？', ['先付錢再說', '請家人代付', '拒絕簽收、不付款'], 2, '未訂購的商品可以直接拒收，先問問家人有沒有買。'),
+      T('抽中大獎，卻要先繳稅金或手續費才能領，這是？', ['詐騙', '正常程序', '好運氣'], 0, '真正的獎品不會要求先匯款。'),
+      T('不小心匯款給陌生人之後，第一時間該怎麼做？', ['不好意思說，算了', '立刻打 165 或報警，並通知銀行', '等對方退款'], 1, '越快通報，越有機會攔下款項。'),
+      T('手機收到的驗證碼，可以給 LINE 上的好友嗎？', ['可以，是朋友', '不可以，先打電話確認本人', '只要對方說急就可以'], 1, '好友帳號可能被盜用，驗證碼一給出去，自己的帳號也會被盜。')
+    ];
+
+    const BANKS = { motto: mottoBank, visual: visualBank, text: textBank };
+
+    function buildTabs() {
+      document.getElementById('mode-tabs').innerHTML = MODES.map(m =>
+        `<button id="tab-${m.id}" onclick="setMode('${m.id}')"><i class="fa-solid ${m.icon}"></i><span>${m.name}</span></button>`).join('');
+    }
+
+    function setMode(m) {
+      mode = m;
+      if (delayTimer) { clearTimeout(delayTimer); delayTimer = null; }
+      isProcessingMismatch = false;
+      document.getElementById('delay-banner').classList.add('hidden');
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      MODES.forEach(x => {
+        document.getElementById('tab-' + x.id).className =
+          'btn-senior rounded-xl px-2 py-2 font-black text-base sm:text-lg flex items-center justify-center gap-2 shadow ' +
+          (x.id === m ? 'bg-red-700 text-white' : 'bg-white text-slate-800 border-2 border-slate-300');
+      });
+      const isMatch = m === 'match';
+      document.getElementById('match-bar').classList.toggle('hidden', !isMatch);
+      document.getElementById('cards-grid').classList.toggle('hidden', !isMatch);
+      document.getElementById('quiz-area').classList.toggle('hidden', isMatch);
+      isMatch ? restartGame() : startQuiz();
+    }
+
+    function restartCurrent() { mode === 'match' ? restartGame() : startQuiz(); }
+
+    function startQuiz() {
+      const list = [...BANKS[mode]].sort(() => 0.5 - Math.random()).slice(0, ROUND);
+      quiz = { list, i: 0, score: 0, locked: false, picked: null };
+      showQ();
+    }
+
+    function speakQ() {
+      const q = quiz.list[quiz.i];
+      speakText((mode === 'motto' ? '這個做法屬於口訣的哪一步？' : '') + q.q);
+    }
+
+    function showQ() {
+      const q = quiz.list[quiz.i];
+      q.ord = q.fixed ? [0, 1, 2] : [0, 1, 2].sort(() => 0.5 - Math.random());
+      quiz.locked = false;
+      const motto = mode === 'motto';
+      document.getElementById('quiz-area').innerHTML = `
+        <div class="w-full bg-white rounded-2xl p-4 sm:p-6 shadow-md border border-slate-200">
+          <div class="flex justify-between items-center text-lg sm:text-xl font-black text-blue-900 mb-3">
+            <span>第 ${quiz.i + 1} / ${quiz.list.length} 題</span>
+            <span class="text-emerald-600">答對 ${quiz.score} 題</span>
+          </div>
+          ${motto ? `<div class="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 mb-3 text-center font-black text-lg sm:text-xl text-amber-900">防詐口訣：一聽、二掛、三查證<div class="text-sm sm:text-base font-bold mt-0.5">這個做法屬於口訣的哪一步？</div></div>` : ''}
+          ${q.vis ? `<div class="my-3">${q.vis}</div>` : ''}
+          <div class="flex items-start gap-2 mb-3">
+            <p class="flex-1 text-xl sm:text-2xl font-black text-slate-900 leading-snug">${q.q}</p>
+            <button onclick="speakQ()" class="shrink-0 text-amber-900 bg-amber-200 hover:bg-amber-300 rounded-full w-11 h-11 flex items-center justify-center text-xl shadow active:scale-95" title="播放語音"><i class="fa-solid fa-volume-high"></i></button>
+          </div>
+          <div class="grid gap-3">
+            ${q.ord.map(k => `<button data-k="${k}" onclick="answer(${k})" class="btn-senior text-left bg-slate-50 border-4 border-slate-300 hover:border-blue-500 active:scale-[0.99] rounded-2xl p-3 sm:p-4 text-lg sm:text-xl font-bold">${q.opts[k]}</button>`).join('')}
+          </div>
+          <div id="fb" class="hidden mt-4 rounded-2xl p-3 sm:p-4 text-lg sm:text-xl font-bold border-4"></div>
+          <button id="next-btn" onclick="nextQ()" class="hidden w-full mt-3 btn-senior bg-blue-700 hover:bg-blue-800 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow-lg"></button>
+        </div>`;
+      speakQ();
+    }
+
+    function playWrongSound() {
+      if (!ttsEnabled) return;
+      try {
+        const C = window.AudioContext || window.webkitAudioContext;
+        const ctx = new C(), o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(330, ctx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.35);
+        g.gain.setValueAtTime(0.3, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + 0.4);
+      } catch (e) {}
+    }
+
+    function answer(k) {
+      if (quiz.locked) return;
+      quiz.locked = true;
+      const q = quiz.list[quiz.i], ok = k === q.a;
+      if (ok) { quiz.score++; playSuccessSound(); } else { playWrongSound(); }
+      document.querySelectorAll('#quiz-area [data-k]').forEach(b => {
+        const bk = +b.dataset.k;
+        b.disabled = true;
+        b.classList.remove('hover:border-blue-500');
+        if (bk === q.a) b.classList.add('border-emerald-600', 'bg-emerald-50');
+        else if (bk === k) b.classList.add('border-red-600', 'bg-red-50');
+        else b.classList.add('opacity-50');
+      });
+      const fb = document.getElementById('fb');
+      fb.className = 'mt-4 rounded-2xl p-3 sm:p-4 text-lg sm:text-xl font-bold border-4 ' +
+        (ok ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-red-400 bg-red-50 text-red-900');
+      fb.innerHTML = (ok ? '✅ 答對了！' : '❌ 再想想看：') + '<div class="mt-1 font-bold">' + q.why + '</div>';
+      const nb = document.getElementById('next-btn');
+      nb.innerText = quiz.i + 1 < quiz.list.length ? '下一題' : '看成績';
+      nb.classList.remove('hidden');
+      speakText((ok ? '答對了！' : '答錯了。') + q.why);
+    }
+
+    function nextQ() {
+      quiz.i++;
+      quiz.i < quiz.list.length ? showQ() : finishQuiz();
+    }
+
+    function finishQuiz() {
+      const n = quiz.list.length, sc = quiz.score, perfect = sc === n;
+      const msg = perfect ? '全部答對，您是防詐大師！' : sc >= n - 2 ? '很不錯！再玩一次拿滿分吧！' : '別灰心，多玩幾次就記住了！';
+      document.getElementById('quiz-area').innerHTML = `
+        <div class="w-full bg-white rounded-3xl p-6 sm:p-8 text-center shadow-xl border-4 ${perfect ? 'border-emerald-500' : 'border-amber-400'}">
+          <div class="w-20 h-20 ${perfect ? 'bg-amber-100 text-amber-500 animate-bounce' : 'bg-blue-100 text-blue-600'} rounded-full flex items-center justify-center text-5xl mx-auto mb-3"><i class="fa-solid ${perfect ? 'fa-award' : 'fa-clipboard-check'}"></i></div>
+          <h2 class="text-3xl font-black text-slate-900 mb-1">答對 <span class="text-emerald-600">${sc}</span> / ${n} 題</h2>
+          <p class="text-xl font-bold text-slate-700 mb-5">${msg}</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <button onclick="startQuiz()" class="btn-senior bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow"><i class="fa-solid fa-rotate-right"></i> 再玩一次</button>
+            <button onclick="setMode('match')" class="btn-senior bg-slate-600 hover:bg-slate-700 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow"><i class="fa-solid fa-clone"></i> 回翻牌配對</button>
+          </div>
+        </div>`;
+      if (perfect) playVictorySound();
+      speakText(perfect ? '太棒了！全部答對，您是防詐大師！' : `您答對了 ${sc} 題。${msg}`, false);
+    }
+
     /* 7. 初始化加載 */
+    let inited = false;
     function initApp() {
-      restartGame();
+      if (inited) return;
+      inited = true;
+      buildTabs();
+      setMode('match');
     }
 
     if (document.readyState === 'loading') {
