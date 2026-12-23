@@ -151,6 +151,8 @@
       </div>
     </div>
 
+    <div id="learn-box" class="hidden w-full bg-emerald-50 border-4 border-emerald-500 rounded-2xl p-3 sm:p-4 mb-3 text-lg sm:text-xl font-bold text-slate-900" aria-live="polite"></div>
+
     <!-- 6 張卡片盤面 (手機版 2 欄 × 3 列 / 電腦平板 3 欄 × 2 列) -->
     <div id="cards-grid" class="w-full grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 md:gap-5 my-auto">
       <!-- 由 JavaScript 動態生成 6 張大卡片 -->
@@ -168,7 +170,7 @@
 
   <!-- 通關歡慶 Modal 彈窗 -->
   <div id="victory-modal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full text-center shadow-2xl border-4 border-emerald-500">
+    <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full max-h-[90vh] overflow-y-auto text-center shadow-2xl border-4 border-emerald-500">
       <div class="w-20 h-20 bg-amber-100 text-amber-500 rounded-full flex items-center justify-center text-5xl mx-auto mb-3 border-4 border-amber-300 shadow-inner animate-bounce">
         <i class="fa-solid fa-award"></i>
       </div>
@@ -179,6 +181,11 @@
         <i class="fa-solid fa-circle-check text-2xl text-emerald-600"></i>
         <span>榮獲「防詐大師」勳章 🏅</span>
       </div>
+
+      <p class="text-left text-lg font-black text-blue-900 mb-1">今天學到的招：</p>
+      <ul id="victory-tips" class="text-left text-base font-bold text-slate-800 list-disc pl-6 mb-5 space-y-1"></ul>
+
+      <a href="tel:165" class="w-full btn-senior bg-red-600 text-white font-black text-xl py-3 rounded-2xl shadow-lg flex items-center justify-center gap-2 mb-3"><i class="fa-solid fa-phone"></i> 撥打 165 反詐騙專線</a>
 
       <button onclick="closeVictoryModal(); restartCurrent();" class="w-full btn-senior bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow-lg flex items-center justify-center gap-2">
         <i class="fa-solid fa-play"></i> 重新再玩一次
@@ -231,7 +238,7 @@
         qTitle: "電話通知健保卡異常鎖卡！",
         qDesc: "聲稱違規領藥，要求在電話中核對帳號！",
         qIcon: "fa-id-card",
-        aTitle: "健保局不會電話要帳號！",
+        aTitle: "健保署不會電話要帳號！",
         aDesc: "請親自臨櫃辦理或撥打健保官方電話！",
         aIcon: "fa-hospital-user"
       },
@@ -366,7 +373,7 @@
         qTitle: "電視購物重複扣款，客服來電辦退款",
         qDesc: "要求給銀行客服電話，進行遠端轉帳輔導！",
         qIcon: "fa-tv",
-        aTitle: "來電顯示有+號全是境外詐騙！",
+        aTitle: "+ 開頭是境外來電，提高警覺！",
         aDesc: "客服絕不會要求顧客操作網路銀行退款！",
         aIcon: "fa-square-phone"
       },
@@ -571,7 +578,7 @@
       {
         id: 43,
         qTitle: "假地政事務所：您的房屋土地被申請過戶",
-        qDesc: "恐嚇地契有問題，要求交出房屋頭頭或暫存公署！",
+        qDesc: "恐嚇地契有問題，要求交出房屋權狀交給公署保管！",
         qIcon: "fa-house-chimney",
         aTitle: "開通地政「地籍異動即時通」免費服務！",
         aDesc: "親自前往地政事務所查詢，不聽信來電！",
@@ -582,8 +589,8 @@
         qTitle: "假旅遊業者：敬老特惠行程，買一送一",
         qDesc: "收取全額團費後旅行社倒閉或根本無此行程！",
         qIcon: "fa-plane",
-        aTitle: "選擇有交觀甲執照的合法旅行社！",
-        aDesc: "確認旅行社履約保證險，保障旅遊安全！",
+        aTitle: "選擇政府核准的合法旅行社！",
+        aDesc: "查觀光署合法名單，確認履約保證保險！",
         aIcon: "fa-passport"
       },
       {
@@ -649,6 +656,7 @@
     let matchedPairs = 0;         // 完成組數 (0 ~ 3)
     let ttsEnabled = true;        // 語音朗讀開關
     let delayTimer = null;        // 配對失敗 5 秒蓋回計時器
+    let winTimer = null;          // 通關視窗延遲計時器
     let isProcessingMismatch = false; // 是否處於配對失敗等候狀態
 
     /* 3. 語音朗讀控制 (Web Speech API) - 僅朗讀核心大字標題 */
@@ -670,13 +678,22 @@
 
     /* 4. 音效系統 (Web Audio API) */
     
+    // 全程共用一個 AudioContext
+    let audioCtx = null;
+    function getCtx() {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      if (!audioCtx) audioCtx = new C();
+      if (audioCtx.state !== 'running') audioCtx.resume();
+      return audioCtx;
+    }
+
     // 【答對短音效】：雙音階清脆「叮咚♪」（E5 -> C6）
     function playSuccessSound() {
       if (!ttsEnabled) return;
       try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        const ctx = new AudioContext();
+        const ctx = getCtx();
+        if (!ctx) return;
 
         // 第一聲：溫和中高音 (E5 - 659.25Hz)
         const osc1 = ctx.createOscillator();
@@ -710,9 +727,8 @@
     function playVictorySound() {
       if (!ttsEnabled) return;
       try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        const ctx = new AudioContext();
+        const ctx = getCtx();
+        if (!ctx) return;
 
         // 樂章音符數列：C5 -> E5 -> G5 -> C6 (強音長奏)
         const notes = [
@@ -799,6 +815,10 @@
       isProcessingMismatch = false;
       document.getElementById('delay-banner').classList.add('hidden');
       
+      clearTimeout(winTimer);
+      document.getElementById('learn-box').classList.add('hidden');
+      document.getElementById('victory-tips').innerHTML = '';
+
       matchedPairs = 0;
       matchedIndices.clear();
       flippedCards = [];
@@ -821,6 +841,7 @@
           type: 'problem',
           title: item.qTitle,
           desc: item.qDesc,
+          tip: item.aDesc,
           icon: item.qIcon
         });
         deck.push({
@@ -828,6 +849,7 @@
           type: 'solution',
           title: item.aTitle,
           desc: item.aDesc,
+          tip: item.aDesc,
           icon: item.aIcon
         });
       });
@@ -947,10 +969,21 @@
 
         flippedCards = [];
 
+        // 顯示並朗讀這一組的原因與做法
+        const problem = c1.data.type === 'problem' ? c1.data : c2.data;
+        const box = document.getElementById('learn-box');
+        box.innerHTML = `<div class="text-red-700">為什麼危險：${problem.desc}</div><div class="text-emerald-800 mt-1">怎麼做：${problem.tip}</div>`;
+        box.classList.remove('hidden');
+        speakText(problem.desc + problem.tip, false);
+        const li = document.createElement('li');
+        li.textContent = problem.tip;
+        const tips = document.getElementById('victory-tips');
+        if (tips.children.length < 3) tips.appendChild(li);
+
         // 全數完成通關
         if (matchedPairs === LEVELS[level].pairs) {
         awardStamp('match');
-          setTimeout(() => {
+          winTimer = setTimeout(() => {
             playVictorySound(); // 播放澎湃歡慶勝利樂章
             speakText("太棒了！恭喜您順利通關，榮獲防詐大師勳章！", false);
             document.getElementById('victory-modal').classList.remove('hidden');
@@ -1089,6 +1122,8 @@
     function setMode(m) {
       mode = m;
       stopDemo();
+      clearTimeout(winTimer);
+      document.getElementById('learn-box').classList.add('hidden');
       if (delayTimer) { clearTimeout(delayTimer); delayTimer = null; }
       clearInterval(previewTimer); previewing = false; isProcessingMismatch = false;
       ['delay-banner', 'preview-banner'].forEach(id => document.getElementById(id).classList.add('hidden'));
@@ -1250,12 +1285,23 @@
     function knowGo(d) { kp = Math.max(0, Math.min(KNOW.length - 1, kp + d)); showKnow(); }
     function speakKnow() { speakText(KNOW[kp].t + '。' + KNOW[kp].pts.join('。')); }
 
+    // 錯題記錄：答錯次數越多越優先，答對一次減一
+    let wrong = {};
+    try { wrong = JSON.parse(localStorage.getItem('af_wrong')) || {}; } catch (e) {}
+    const wkey = q => mode + '|' + (mode === 'visual' ? q.why + q.q : q.q);
+    function recordAnswer(q, ok) {
+      const k = wkey(q);
+      wrong[k] = Math.max(0, (wrong[k] || 0) + (ok ? -1 : 1));
+      if (!wrong[k]) delete wrong[k];
+      try { localStorage.setItem('af_wrong', JSON.stringify(wrong)); } catch (e) {}
+    }
+
     function startQuiz() {
       const list = [...BANKS[mode]]
-        .sort((a, b) => ((a.lv === level ? 0 : 1) - (b.lv === level ? 0 : 1)) || Math.random() - 0.5)
+        .sort((a, b) => (wrong[wkey(b)] || 0) - (wrong[wkey(a)] || 0) || ((a.lv === level ? 0 : 1) - (b.lv === level ? 0 : 1)) || Math.random() - 0.5)
         .slice(0, mode === 'visual' && level === 3 ? 10 : LEVELS[level].n)
         .sort(() => 0.5 - Math.random());
-      quiz = { list, i: 0, score: 0, locked: false };
+      quiz = { list, i: 0, score: 0, locked: false, missed: [] };
       showQ();
     }
 
@@ -1297,8 +1343,7 @@
     function playWrongSound() {
       if (!ttsEnabled) return;
       try {
-        const C = window.AudioContext || window.webkitAudioContext;
-        const ctx = new C(), o = ctx.createOscillator(), g = ctx.createGain();
+        const ctx = getCtx(), o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sine';
         o.frequency.setValueAtTime(330, ctx.currentTime);
         o.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.35);
@@ -1313,6 +1358,8 @@
       if (quiz.locked) return;
       quiz.locked = true;
       const q = quiz.list[quiz.i], ok = k === q.a;
+      recordAnswer(q, ok);
+      if (!ok) quiz.missed.push(q.why);
       if (ok) { quiz.score++; playSuccessSound(); } else { playWrongSound(); }
       document.querySelectorAll('#quiz-area [data-k]').forEach(b => {
         const bk = +b.dataset.k;
@@ -1348,6 +1395,11 @@
           <div class="w-20 h-20 ${perfect ? 'bg-amber-100 text-amber-500 animate-bounce' : 'bg-blue-100 text-blue-600'} rounded-full flex items-center justify-center text-5xl mx-auto mb-3"><i class="fa-solid ${perfect ? 'fa-award' : 'fa-clipboard-check'}"></i></div>
           <h2 class="text-3xl font-black text-slate-900 mb-1">答對 <span class="text-emerald-600">${sc}</span> / ${n} 題</h2>
           <p class="text-xl font-bold text-slate-700 mb-5">${msg}</p>
+          <div class="text-left bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 mb-3 text-lg font-bold">
+            <p class="font-black text-blue-900 mb-1">${quiz.missed.length ? '再記一次：' : '今天練習的招：'}</p>
+            <ul class="list-disc pl-6">${[...new Set(quiz.missed.length ? quiz.missed : quiz.list.map(q => q.why))].slice(0, 3).map(t => `<li>${t}</li>`).join('')}</ul>
+          </div>
+          <a href="tel:165" class="btn-senior bg-red-600 text-white font-black text-xl py-3 rounded-2xl shadow flex items-center justify-center gap-2 mb-3"><i class="fa-solid fa-phone"></i> 撥打 165 反詐騙專線</a>
           <div class="grid gap-3 sm:grid-cols-2">
             <button onclick="startGame()" class="btn-senior bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow"><i class="fa-solid fa-rotate-right"></i> 再玩一次</button>
             <button onclick="setMode('match')" class="btn-senior bg-slate-600 hover:bg-slate-700 active:scale-95 text-white font-black text-xl py-3 rounded-2xl shadow"><i class="fa-solid fa-clone"></i> 回翻牌配對</button>
@@ -1411,6 +1463,12 @@
     applySize();
 
     const START = { motto: startQuiz, visual: startQuiz, text: startQuiz };
+
+    // 第一次點擊時啟用聲音，並補念首頁內容
+    document.addEventListener('click', () => {
+      getCtx();
+      if (mode === 'learn') speakKnow();
+    }, { capture: true, once: true });
 
     /* 7. 初始化加載 */
     let inited = false;
